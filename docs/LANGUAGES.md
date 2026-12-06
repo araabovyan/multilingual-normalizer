@@ -12,4 +12,6 @@ Detection uses shared patterns. Candidate generation and acoustic selection have
 
 The scorer also accepts three-letter MMS codes directly. A matching adapter and useful candidate vocabulary are both needed. Digit-by-digit words have explicit tables for English, Spanish and Russian. Other languages currently inherit English digit words in those alternatives. Currency conventions, date order and localized punctuation need language-specific validation.
 
-NeMo grammar availability depends on the installed backend and language. A failed grammar load falls back to rule-based candidates. For reproducible backend comparisons, record which grammar loaded.
+NeMo grammar availability depends on the installed backend and language. NeMo can return partially verbalized numbers such as French “4 deux.” The normalizer drops these from the spoken candidates and prefers the standard rule spelling for cardinals. A failed grammar load falls back to rule-based candidates. For reproducible backend comparisons, record which grammar loaded.
+
+On this CPU the optional Swedish grammar was still compiling after 20 minutes on a cold start. The Swedish cardinal test passed with num2words. Use the num2words backend for a quick Swedish text-only run.

@@ -33,7 +33,7 @@ A manifest row contains `sentence`, `ground_truth`, `class`, `audio_filepath`, a
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | num2words rules | First candidate | 7/25 | 22/44 | 29/69 (42.0%) | 0.184 | <0.001 |
 | num2words rules | MMS CTC | 23/25 | 33/44 | 56/69 (81.2%) | 0.055 | 0.94 |
-| NeMo + num2words | First candidate | 9/25 | 12/44 | 21/69 (30.4%) | 0.253 | 0.45 |
+| NeMo + num2words | First candidate | 8/25 | 21/44 | 29/69 (42.0%) | 0.213 | 0.46 |
 | NeMo + num2words | MMS CTC | 23/25 | 37/44 | 60/69 (87.0%) | 0.040 | 1.45 |
 
 The 25-row manifest is `samples_with_audio.jsonl`. The 44-row manifest is `samples_1_with_audio.jsonl`. All 276 evaluations completed with zero processing errors and zero acoustic fallbacks. The num2words audio run used acoustic scores on 65 recordings. The combined backend used them on 67. The other recordings had a single candidate per span. The NeMo rows use this project's merged candidate list with up to 30 tagged options. Standalone deterministic NeMo and NeMo's own audio-assisted selector still need separate comparisons.

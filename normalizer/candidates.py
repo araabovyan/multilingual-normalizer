@@ -75,6 +75,8 @@ def generate_candidates(
         #     from "1-800-..."); our pipeline re-adds standard compound hyphens in post-processing.
         cleaned: list[str] = []
         for c in raw_nemo:
+            if any(ch.isdecimal() for ch in c):
+                continue  # NeMo can return partially written readings such as "4 deux".
             if "." in c or "," in c or "/" in c:
                 continue
             c_clean = " ".join(c.replace("-", " ").split())
@@ -121,6 +123,14 @@ def generate_candidates(
     # num2words supplements with forms NeMo may not generate (colloquial times,
     # archaic year readings, currency shorthands, etc.).
     if nemo_cands:
+        # An unordered grammar can split a standard cardinal into words
+        # (German "zwei und vierzig"). Prefer its rule-based spelling.
+        if span.number_type == NumberType.CARDINAL and n2w and n2w_cands:
+            nemo_cands.insert(0, n2w_cands[0])
+        elif n2w_cands:
+            # Break ties in favor of a reading offered by both backends.
+            standard = " ".join(n2w_cands[0].replace("-", " ").lower().split())
+            nemo_cands.sort(key=lambda c: c.lower() != standard)
         merged = _dedup(nemo_cands + n2w_cands)
     else:
         merged = n2w_cands

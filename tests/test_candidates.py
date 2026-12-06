@@ -272,3 +272,16 @@ class TestMultilingual:
     def test_currency_euro_french(self):
         cands = all_cands("€25", lang="fr")
         assert any("euro" in c for c in cands), cands
+
+
+def test_nemo_alternates_must_be_spoken_and_preserve_cardinal_spelling(monkeypatch):
+    from normalizer import nemo_candidates
+
+    monkeypatch.setattr(
+        nemo_candidates, "generate_candidates_nemo",
+        lambda *args: ["4 2", "4 zwei", "vier zwei", "zwei und vierzig"],
+    )
+    candidates = all_cands("42", "de")
+    assert candidates[0] == "zweiundvierzig"
+    assert "vier zwei" in candidates
+    assert all(not any(ch.isdecimal() for ch in c) for c in candidates)

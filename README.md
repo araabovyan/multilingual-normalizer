@@ -2,6 +2,8 @@
 
 Make the numbers in a speech transcript match the recording. A speaker can read `1200` as “twelve hundred” or “one thousand two hundred.” For TTS and ASR dataset preparation, the normalizer generates possible readings, scores each in the context of the sentence with a CTC acoustic model, and inserts the selected words at the original character offsets.
 
+On the 69 bundled English recordings, the num2words backend matched 29 reference transcripts using its first candidate and 56 using audio-guided selection. [Benchmark protocol and results](docs/BENCHMARK.md)
+
 ## Try it with text
 
 From this checkout, using Python 3.10 or newer in a virtual environment:
