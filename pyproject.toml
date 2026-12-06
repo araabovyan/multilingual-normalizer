@@ -10,22 +10,21 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 dependencies = [
-    "torch>=2.0",
-    "torchaudio>=2.0",
-    "transformers>=4.40",
-    "num2words>=0.5.13",
-    "gradio>=4.0",
-    "soundfile>=0.12",
-    "librosa>=0.10",
     "numpy>=1.24",
-    "accelerate>=0.20",
-    "nemo-text-processing>=1.1.0",
+    "num2words>=0.5.13",
 ]
 
 [project.optional-dependencies]
-nemo = [
-    "nemo_text_processing",
+audio = [
+    "torch>=2.0",
+    "torchaudio>=2.0",
+    "transformers>=4.40",
+    "soundfile>=0.12",
+    "librosa>=0.10",
+    "accelerate>=0.20",
 ]
+demo = ["gradio>=6.0", "multilingual-normalizer[audio]"]
+nemo = ["nemo-text-processing>=1.1.0"]
 dev = [
     "pytest>=7.0",
     "pytest-cov",
@@ -38,14 +37,15 @@ normalize-numbers = "normalizer.cli:main"
 [tool.hatch.build.targets.wheel]
 packages = ["normalizer"]
 
+[tool.hatch.build.targets.sdist]
+include = ["/normalizer", "/README.md", "/LICENSE", "/pyproject.toml"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-v"
 
 [tool.uv]
-# Install PyTorch with CUDA support by default.
-# Override with: uv sync --extra-index-url https://download.pytorch.org/whl/cpu
-# for CPU-only.
+# The audio extra uses CUDA 12.1 wheels on Linux where those wheels exist.
 index-strategy = "unsafe-best-match"
 
 [[tool.uv.index]]
@@ -55,10 +55,10 @@ explicit = true
 
 [tool.uv.sources]
 torch = [
-    { index = "pytorch-cu121", marker = "sys_platform == 'linux'" },
+    { index = "pytorch-cu121", marker = "sys_platform == 'linux' and python_version < '3.13'" },
 ]
 torchaudio = [
-    { index = "pytorch-cu121", marker = "sys_platform == 'linux'" },
+    { index = "pytorch-cu121", marker = "sys_platform == 'linux' and python_version < '3.13'" },
 ]
 
 [dependency-groups]

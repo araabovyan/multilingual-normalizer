@@ -11,21 +11,20 @@ Quick start
 -----------
     from normalizer import NumberNormalizer
     import soundfile as sf
-    import numpy as np
 
     normalizer = NumberNormalizer()
 
     # With audio guidance
     audio, sr = sf.read("speech.wav", dtype="float32")
-    result = normalizer.normalize(audio, "pay $31 by 3/15", lang="en", sample_rate=sr)
-    print(result.normalized_text)  # "pay thirty-one dollars by march fifteenth"
+    result = normalizer.normalize(audio, "pay $31 today", lang="en", sample_rate=sr)
+    print(result.normalized_text)
 
-    # Text-only (uses default num2words form)
+    # Text-only (uses the first candidate)
     text = normalizer.normalize_text_only("he was born in 1984", lang="en")
-    print(text)  # "he was born in nineteen eighty-four"
+    print(text)
 """
 
-from .pipeline import NumberNormalizer, NormalizationResult
+from .pipeline import NumberNormalizer, NormalizationResult, SpanDecision
 from .detector import detect, NumberSpan, NumberType
 from .candidates import generate_candidates
 from .language_utils import get_mms_lang, get_num2words_lang
@@ -33,6 +32,7 @@ from .language_utils import get_mms_lang, get_num2words_lang
 __all__ = [
     "NumberNormalizer",
     "NormalizationResult",
+    "SpanDecision",
     "detect",
     "NumberSpan",
     "NumberType",

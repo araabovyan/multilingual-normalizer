@@ -30,8 +30,6 @@ import numpy as np
 import gradio as gr
 
 from normalizer import NumberNormalizer
-from normalizer.detector import detect
-from normalizer.candidates import generate_candidates
 
 # ---------------------------------------------------------------------------
 # Globals set by parse_args() before the UI is built
@@ -57,22 +55,6 @@ LANGUAGES: dict[str, str] = {
 def run(audio_input, text: str, language: str):
     lang = LANGUAGES.get(language, "en")
 
-    # ── Detection preview ─────────────────────────────────────────────
-    spans = detect(text)
-    if not spans:
-        detection_md = "_No numbers detected in the input text._"
-    else:
-        lines = []
-        for s in spans:
-            cands = generate_candidates(
-                s, lang,
-                backend=_backend,
-                nemo_cache_dir=_nemo_cache_dir,
-            )
-            top5  = ", ".join(f'`{c}`' for c in cands[:5])
-            lines.append(f"**`{s.text}`** ({s.number_type.value}) → {top5}")
-        detection_md = "\n\n".join(lines)
-
     # ── Normalization ─────────────────────────────────────────────────
     audio_np: np.ndarray | None = None
     sr = 16000
@@ -87,14 +69,16 @@ def run(audio_input, text: str, language: str):
             audio_np /= 32768.0
 
     result = _normalizer.normalize(audio_np, text, lang=lang, sample_rate=sr)
-    
 
+    preview = []
     # ── Score display ─────────────────────────────────────────────────
     scores_md = ""
-    for original, candidate_scores in result.all_scores.items():
-        chosen = result.chosen_forms.get(original, "")
+    for decision in result.decisions:
+        original, chosen, candidate_scores = decision.span.text, decision.chosen, decision.scores
+        first_five = ", ".join(f"`{c}`" for c in list(candidate_scores)[:5])
+        preview.append(f"**`{original}`** ({decision.span.number_type.value}) → {first_five}")
         scores_md += f"### `{original}` → **`{chosen}`**\n"
-        if result.audio_used and any(v != 0.0 for v in candidate_scores.values()):
+        if decision.status == "scored":
             sorted_items = sorted(candidate_scores.items(), key=lambda x: x[1], reverse=True)
             lines = []
             for i, (cand, score) in enumerate(sorted_items):
@@ -105,11 +89,12 @@ def run(audio_input, text: str, language: str):
                     lines.append(f"`  ` `   -inf ` → {cand}")
             scores_md += "\n".join(lines) + "\n\n"
         else:
-            scores_md += "_Text-only mode — first candidate used._\n\n"
+            scores_md += f"_Used first candidate ({decision.status.replace('_', ' ')})._\n\n"
 
     if not scores_md:
         scores_md = "_No numbers to normalize._"
 
+    detection_md = "\n\n".join(preview) or "_No numbers detected in the input text._"
     return result.normalized_text, detection_md, scores_md
 
 
@@ -124,7 +109,7 @@ _EXAMPLES = [
     [None, 'pi is approximately 3.14',                         "English"],
     [None, 'the discount is 15%',                              "English"],
     [None, 'the meeting is on 3/15/2024',                      "English"],
-    [None, 'el precio es €25,50',                              "Spanish"],
+    [None, 'el precio es €25',                              "Spanish"],
     [None, 'родился в 1984 году',                              "Russian"],
 ]
 
@@ -139,8 +124,8 @@ Convert **written numbers** in text to their **spoken form**, optionally guided 
 
 | Mode | How |
 |------|-----|
-| **Audio-guided** | Upload audio → CTC scoring with [MMS](https://huggingface.co/facebook/mms-1b-all) selects the right verbalization |
-| **Text-only** | Leave audio empty → default `num2words` form is used (no model needed) |
+| **Audio-guided** | Upload audio → CTC scoring with [MMS](https://huggingface.co/facebook/mms-1b-all) ranks the candidate readings |
+| **Text-only** | Leave audio empty → first candidate is used (no model needed) |
         """)
 
         with gr.Row():

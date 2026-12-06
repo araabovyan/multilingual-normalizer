@@ -61,13 +61,11 @@ def _get_nemo_normalizer(
         from nemo_text_processing.text_normalization.normalize_with_audio import (
             NormalizerWithAudio,
         )
-    except ImportError:
-        logger.warning(
-            "nemo_text_processing is not installed. "
-            "Install it with: pip install 'multilingual-normalizer[nemo]'\n"
-            "Note: pynini must be installed first via conda: "
-            "conda install -c conda-forge pynini=2.1.5"
-        )
+    except ImportError as exc:
+        if exc.name == "nemo_text_processing":
+            logger.info("Using num2words. Install the nemo extra to enable NeMo candidates.")
+        else:
+            logger.warning("Could not import NeMo, using num2words: %s", exc)
         _normalizer_cache[base_lang] = None
         return None
 
@@ -151,7 +149,9 @@ def generate_candidates_nemo(
             n_tagged=n_tagged,
         )
         # normalize_non_deterministic returns a set (or list) of strings
-        if isinstance(raw, (set, list, tuple)):
+        if isinstance(raw, set):
+            return _dedup(sorted(raw))
+        if isinstance(raw, (list, tuple)):
             return _dedup(list(raw))
         # Unexpected return type — log and give up
         logger.warning(

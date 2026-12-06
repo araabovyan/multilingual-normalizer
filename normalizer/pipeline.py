@@ -13,7 +13,7 @@ Usage
 
     # Audio-guided (recommended)
     audio, sr = sf.read("speech.wav", dtype="float32")
-    result = nn.normalize(audio, "pay $31 by 3/15", lang="en", sample_rate=sr)
+    result = nn.normalize(audio, "pay $31 today", lang="en", sample_rate=sr)
     print(result.normalized_text)
 
     # Text-only fallback (no model loading)
@@ -23,6 +23,7 @@ Usage
 from __future__ import annotations
 
 import logging
+import math
 import re
 from dataclasses import dataclass, field
 from typing import Optional
@@ -31,7 +32,6 @@ import numpy as np
 
 from .detector import detect, NumberSpan, NumberType
 from .candidates import generate_candidates
-from .scorer import CTCScorer
 from .language_utils import get_mms_lang, get_base_lang
 
 
@@ -149,7 +149,7 @@ def _build_full_sentence(
     spans: list[NumberSpan],
     target_span: NumberSpan,
     candidate: str,
-    default_forms: dict[str, str],
+    default_forms: dict[int, str],
 ) -> str:
     """
     Reconstruct *text* with every number span substituted by its spoken form.
@@ -157,11 +157,11 @@ def _build_full_sentence(
     The *target_span* is replaced by *candidate*; all other spans are replaced
     by their entry in *default_forms* (their num2words default form).
 
-    Substitutions are applied right-to-left so character offsets stay valid.
+    Detector spans arrive in text order. Replace them from right to left.
     """
     result = text
-    for sp in sorted(spans, key=lambda s: s.start, reverse=True):
-        repl = candidate if sp is target_span else default_forms[sp.text]
+    for sp in reversed(spans):
+        repl = candidate if sp is target_span else default_forms[sp.start]
         result = result[: sp.start] + repl + result[sp.end :]
     return result
 
@@ -173,8 +173,21 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 @dataclass
+class SpanDecision:
+    """Reading selected for one occurrence, before final output formatting."""
+
+    span: NumberSpan
+    chosen: str
+    scores: dict[str, float]
+    status: str
+
+
+@dataclass
 class NormalizationResult:
-    """Holds the full output of a normalize() call."""
+    """Full output. Use ordered decisions for per-occurrence forms and scores.
+
+    The token-keyed dictionaries keep the last decision for each token.
+    """
     original_text:  str
     normalized_text: str
     spans:           list[NumberSpan]
@@ -182,6 +195,7 @@ class NormalizationResult:
     all_scores:      dict[str, dict[str, float]] # original token → {candidate → CTC score}
     lang:            str
     audio_used:      bool = False
+    decisions:       list[SpanDecision] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -229,16 +243,22 @@ class NumberNormalizer:
         nemo_n_tagged: int = 30,
         nemo_cache_dir: Optional[str] = None,
     ) -> None:
-        self._scorer = CTCScorer(model_name=model_name, device=device)
+        self._model_name = model_name
+        self._device = device
+        self._scorer = None
         self._candidate_backend = candidate_backend
         self._nemo_n_tagged = nemo_n_tagged
         self._nemo_cache_dir = nemo_cache_dir
         if not lazy_load:
-            # Eagerly warm the model for a placeholder language so the first
-            # real call has no cold-start latency.  Callers should also call
-            # preload(lang) for their specific language to swap the adapter.
             import threading
-            threading.Thread(target=self._scorer._ensure_loaded, args=("eng",), daemon=True).start()
+            scorer = self._get_scorer()
+            threading.Thread(target=scorer._ensure_loaded, args=("eng",), daemon=True).start()
+
+    def _get_scorer(self):
+        if self._scorer is None:
+            from .scorer import CTCScorer
+            self._scorer = CTCScorer(model_name=self._model_name, device=self._device)
+        return self._scorer
 
     # ------------------------------------------------------------------
     # Pre-warming
@@ -248,9 +268,8 @@ class NumberNormalizer:
         """Pre-load model and language adapter (avoids latency on first call)."""
         lang_mms = get_mms_lang(lang)
         if lang_mms:
-            dummy = np.zeros(16000, dtype=np.float32)   # 1 s silence
-            self._scorer.score_candidates(dummy, ["test"], lang_mms)
-            logger.info("Model pre-loaded for language: %s (%s)", lang, lang_mms)
+            if self._get_scorer()._ensure_loaded(lang_mms):
+                logger.info("Model pre-loaded for language: %s (%s)", lang, lang_mms)
         else:
             logger.warning("Unknown MMS code for lang='%s' — skipping preload.", lang)
 
@@ -270,8 +289,8 @@ class NumberNormalizer:
 
         When *audio* is provided (and the language is supported by MMS),
         candidate spoken forms are scored against the audio and the best
-        match is selected.  When *audio* is None, the default num2words
-        verbalization is used.
+        match is selected. With no audio, the first candidate from the
+        selected backend is used.
 
         Parameters
         ----------
@@ -297,64 +316,65 @@ class NumberNormalizer:
 
         # Pre-compute the default (first candidate) spoken form for every span.
         # Used as placeholders for non-targeted spans when building full sentences.
-        all_candidates: dict[str, list[str]] = {
-            s.text: generate_candidates(
-                s, lang,
-                backend=self._candidate_backend,
-                nemo_n_tagged=self._nemo_n_tagged,
-                nemo_cache_dir=self._nemo_cache_dir,
+        all_candidates = {
+            span.start: generate_candidates(
+                span, lang, backend=self._candidate_backend,
+                nemo_n_tagged=self._nemo_n_tagged, nemo_cache_dir=self._nemo_cache_dir,
             )
-            for s in spans
+            for span in spans
         }
-        default_forms: dict[str, str] = {
-            s.text: all_candidates[s.text][0] for s in spans
+        defaults = {start: candidates[0] for start, candidates in all_candidates.items()}
+        variants = {
+            span.start: [_build_full_sentence(text, spans, span, c, defaults)
+                         for c in all_candidates[span.start]]
+            for span in spans if use_audio and len(all_candidates[span.start]) > 1
         }
+        raw_scores = {}
+        if variants:
+            # Encode this recording once, including when several spans share a default sentence.
+            sentences = list(dict.fromkeys(s for group in variants.values() for s in group))
+            try:
+                raw_scores = self._get_scorer().score_candidates(audio, sentences, lang_mms, sample_rate)
+            except ImportError as exc:
+                logger.warning("Audio scoring unavailable. Install the audio extra: %s", exc)
 
-        chosen_forms: dict[str, str]              = {}
-        all_scores:   dict[str, dict[str, float]] = {}
-
+        decisions = []
         for span in spans:
-            candidates = all_candidates[span.text]
-            if not candidates:
-                continue
-
-            if use_audio and len(candidates) > 1:
-                # Build one full-sentence variant per candidate.
-                # The span under test is replaced by the candidate; all other
-                # spans are replaced by their default spoken form so the scorer
-                # never sees raw digits or currency symbols.
-                full_texts = [
-                    _build_full_sentence(text, spans, span, c, default_forms)
-                    for c in candidates
-                ]
-                raw_scores = self._scorer.score_candidates(
-                    audio, full_texts, lang_mms, sample_rate
-                )
-                # Remap {full_sentence: score} → {fragment_candidate: score}
-                scores = {c: raw_scores[full_texts[i]] for i, c in enumerate(candidates)}
-                best   = max(scores, key=scores.__getitem__)
-                all_scores[span.text] = scores
+            candidates = all_candidates[span.start]
+            chosen = candidates[0]
+            if span.start in variants:
+                scores = {c: raw_scores.get(sentence, float("-inf"))
+                          for c, sentence in zip(candidates, variants[span.start])}
+                valid = {c: score for c, score in scores.items() if math.isfinite(score)}
+                if valid:
+                    chosen = max(valid, key=valid.get)
+                    status = "scored"
+                else:
+                    status = "scoring_failed"
             else:
-                best   = candidates[0]
-                all_scores[span.text] = {c: 0.0 for c in candidates}
+                scores = dict.fromkeys(candidates, 0.0)
+                if audio is None:
+                    status = "text_only"
+                elif not lang_mms:
+                    status = "unmapped_language"
+                else:
+                    status = "single_candidate"
+            decisions.append(SpanDecision(span, chosen, scores, status))
 
-            chosen_forms[span.text] = best
-
-        # Rebuild text in reverse order to preserve character offsets
         normalized = text
-        for span in sorted(spans, key=lambda s: s.start, reverse=True):
-            if span.text in chosen_forms:
-                repl = chosen_forms[span.text]
-                if get_base_lang(lang) == "en":
-                    # Normalize standalone "o" as zero placeholder → "oh"
-                    repl = re.sub(r"\bo\b(?!')", "oh", repl)
-                    # For ORDINAL spans only: apply ordinal compound hyphenation
-                    # (e.g. "twenty second" → "twenty-second").  This is NOT applied
-                    # globally so ordinal words embedded in dates remain un-hyphenated.
-                    if span.number_type == NumberType.ORDINAL:
-                        repl = _apply_ordinal_hyphens(repl)
-                        repl = _fix_ordinal_suffix(repl)
-                normalized = normalized[: span.start] + repl + normalized[span.end :]
+        for decision in reversed(decisions):
+            span = decision.span
+            repl = decision.chosen
+            if get_base_lang(lang) == "en":
+                # Normalize standalone "o" as zero placeholder → "oh"
+                repl = re.sub(r"\bo\b(?!')", "oh", repl)
+                # For ORDINAL spans only: apply ordinal compound hyphenation
+                # (e.g. "twenty second" → "twenty-second").  This is NOT applied
+                # globally so ordinal words embedded in dates remain un-hyphenated.
+                if span.number_type == NumberType.ORDINAL:
+                    repl = _apply_ordinal_hyphens(repl)
+                    repl = _fix_ordinal_suffix(repl)
+            normalized = normalized[: span.start] + repl + normalized[span.end :]
 
         # Apply standard English hyphenation to compound numbers
         # ("twenty two" → "twenty-two", "thirty second" → "thirty-second", etc.)
@@ -365,10 +385,11 @@ class NumberNormalizer:
             original_text=text,
             normalized_text=normalized,
             spans=spans,
-            chosen_forms=chosen_forms,
-            all_scores=all_scores,
+            chosen_forms={d.span.text: d.chosen for d in decisions},
+            all_scores={d.span.text: d.scores for d in decisions},
             lang=lang,
-            audio_used=use_audio,
+            audio_used=any(d.status == "scored" for d in decisions),
+            decisions=decisions,
         )
 
     def normalize_text_only(self, text: str, lang: str) -> str:
