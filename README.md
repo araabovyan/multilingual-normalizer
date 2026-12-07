@@ -2,7 +2,7 @@
 
 Make the numbers in a speech transcript match what the speaker said.
 
-**How did the narrator read “750 feet”?** Play the 19-second clip to hear the difference.
+**How did the narrator read “750 feet”?** Press play and turn on sound in the 19-second clip below.
 
 https://github.com/user-attachments/assets/d0fd6185-2062-492f-937f-5c3f2bfc4c04
 
