@@ -1,0 +1,108 @@
+name: Release distributions
+on:
+  pull_request:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install build twine
+      - run: python -m build
+      - run: python -m twine check --strict dist/*
+      - name: Install and exercise both distributions outside the repository
+        working-directory: ${{ runner.temp }}
+        shell: bash
+        run: |
+          for distribution in "$GITHUB_WORKSPACE"/dist/*; do
+            envdir="$RUNNER_TEMP/test-$(basename "$distribution")"
+            python -m venv "$envdir"
+            "$envdir/bin/python" -m pip install "$distribution"
+            "$envdir/bin/python" -m pip check
+            test "$("$envdir/bin/normalize-numbers" --backend num2words --lang en --text 'There are 42 items.')" = 'There are forty-two items.'
+            if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+              version=$("$envdir/bin/python" -c 'from importlib.metadata import version; print(version("multilingual-normalizer"))')
+              test "$GITHUB_REF_NAME" = "v$version"
+              test -s "$GITHUB_WORKSPACE/docs/releases/v$version.md"
+            fi
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: distributions
+          path: dist/
+          if-no-files-found: error
+
+  publish-pypi:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: distributions
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
+        with:
+          skip-existing: true # A retry can follow a partial PyPI upload.
+
+  publish-github:
+    needs: publish-pypi
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: distributions
+          path: dist/
+      - name: Verify the public PyPI files match the build
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          curl --fail --silent --show-error --retry 4 --retry-all-errors \
+            "https://pypi.org/pypi/multilingual-normalizer/${TAG#v}/json" -o "$RUNNER_TEMP/pypi.json"
+          python - <<'PYTHON'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+
+          release = json.loads((Path(os.environ["RUNNER_TEMP"]) / "pypi.json").read_text())
+          published = {item["filename"]: item["digests"]["sha256"] for item in release["urls"]}
+          for file in Path("dist").iterdir():
+              if published.get(file.name) != hashlib.sha256(file.read_bytes()).hexdigest():
+                  raise SystemExit(f"PyPI file missing or different: {file.name}")
+          PYTHON
+      - name: Publish the same files on GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          notes="docs/releases/$TAG.md"
+          if gh release view "$TAG" --json isDraft --jq '.isDraft' > "$RUNNER_TEMP/release-draft"; then
+            if [[ "$(cat "$RUNNER_TEMP/release-draft")" == false ]]; then
+              gh release download "$TAG" --dir "$RUNNER_TEMP/github-dist"
+              for file in dist/*; do cmp "$file" "$RUNNER_TEMP/github-dist/$(basename "$file")"; done
+              exit 0
+            fi
+            gh release upload "$TAG" dist/* --clobber
+            gh release edit "$TAG" --notes-file "$notes" --draft=false
+          else
+            gh release create "$TAG" dist/* --verify-tag --title "$TAG" --notes-file "$notes"
+          fi
