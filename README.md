@@ -2,13 +2,15 @@
 
 Make the numbers in a speech transcript match what the speaker said.
 
-**How did the narrator read “750 feet”?** [▶ Listen to the 19-second recording](https://cdn.jsdelivr.net/gh/araabovyan/multilingual-normalizer@68d8c0cccee177141a7a77b13092d77fa4571b26/demo/audio/5105_28241_000021_000003.wav)
+**How did the narrator read “750 feet”?** Play the 19-second clip to hear the difference.
+
+https://github.com/user-attachments/assets/d0fd6185-2062-492f-937f-5c3f2bfc4c04
 
 | Text only | Guided by the recording |
 | --- | --- |
 | seven hundred **and** fifty feet | seven hundred fifty feet |
 
-Read by elongman, from *Off on a Comet!* Unmodified LibriTTS recording, Google LLC, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [Recording credits](https://github.com/araabovyan/multilingual-normalizer/blob/main/demo/audio/README.md)
+Read by elongman, from *Off on a Comet!* The player pairs the full LibriTTS clip with a title card. Audio re-encoded from the original WAV, Google LLC, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [Recording credits and original WAV](https://github.com/araabovyan/multilingual-normalizer/blob/main/demo/audio/README.md)
 
 For TTS and ASR dataset preparation, the normalizer generates possible readings, scores them against the recording, and inserts the selected words at the original character offsets.
 
