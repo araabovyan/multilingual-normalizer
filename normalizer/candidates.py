@@ -19,7 +19,7 @@ try:
 except ImportError:
     _N2W_OK = False
 
-from .detector import NumberSpan, NumberType, CURRENCY_SYMBOLS
+from .detector import NumberSpan, NumberType, CURRENCY_SYMBOLS, ENGLISH_MONTHS
 from .language_utils import (
     get_num2words_lang,
     get_base_lang,
@@ -64,7 +64,8 @@ def generate_candidates(
     """
     # ── NeMo backend ────────────────────────────────────────────────────────
     nemo_cands: list[str] = []
-    if backend == "nemo":
+    # Preserve the literal letters of identifiers and vary only their numeric part.
+    if backend == "nemo" and span.number_type != NumberType.IDENTIFIER:
         from .nemo_candidates import generate_candidates_nemo
         raw_nemo = generate_candidates_nemo(span, lang, nemo_n_tagged, nemo_cache_dir)
         # Sanitize NeMo candidates:
@@ -75,6 +76,8 @@ def generate_candidates(
         #     from "1-800-..."); our pipeline re-adds standard compound hyphens in post-processing.
         cleaned: list[str] = []
         for c in raw_nemo:
+            if any(ch.isdecimal() for ch in c):
+                continue  # NeMo can return partially written readings such as "4 deux".
             if "." in c or "," in c or "/" in c:
                 continue
             c_clean = " ".join(c.replace("-", " ").split())
@@ -99,6 +102,19 @@ def generate_candidates(
         cands = _date(span.date_parts, n2w, lang)
     elif span.number_type == NumberType.PHONE:
         cands = _phone(span.raw_digits or "", n2w, lang)
+    elif span.number_type == NumberType.IDENTIFIER:
+        prefix, suffix = span.identifier_affixes or ("", "")
+        digits = span.raw_digits or str(span.integer)
+        readings = _cardinal(span.integer, n2w, lang)
+        if len(prefix) == 1 or digits.startswith("0"):
+            readings = _digits_spoken_variants(digits, lang) + readings
+        cands = [" ".join(part for part in (prefix, reading, suffix) if part)
+                 for reading in readings]
+    elif span.number_type == NumberType.DECADE:
+        # Pluralize a year reading, excluding digit-by-digit serial readings.
+        digit_forms = set(_digits_spoken_variants(str(span.integer), lang))
+        cands = [form[:-1] + "ies" if form.endswith("y") else form + "s"
+                 for form in _year(span.integer, n2w, lang) if form not in digit_forms]
     elif span.number_type == NumberType.YEAR:
         cands = _year(span.integer, n2w, lang)
     elif span.number_type == NumberType.TIME:
@@ -121,6 +137,14 @@ def generate_candidates(
     # num2words supplements with forms NeMo may not generate (colloquial times,
     # archaic year readings, currency shorthands, etc.).
     if nemo_cands:
+        # An unordered grammar can split a standard cardinal into words
+        # (German "zwei und vierzig"). Prefer its rule-based spelling.
+        if span.number_type == NumberType.CARDINAL and n2w and n2w_cands:
+            nemo_cands.insert(0, n2w_cands[0])
+        elif n2w_cands:
+            # Break ties in favor of a reading offered by both backends.
+            standard = " ".join(n2w_cands[0].replace("-", " ").lower().split())
+            nemo_cands.sort(key=lambda c: c.lower() != standard)
         merged = _dedup(nemo_cands + n2w_cands)
     else:
         merged = n2w_cands
@@ -450,8 +474,7 @@ def _year(n: int, n2w: Optional[str], lang: str) -> list[str]:
 # ---------------------------------------------------------------------------
 
 _MONTHS: dict[str, list[str]] = {
-    "en": ["", "january","february","march","april","may","june",
-               "july","august","september","october","november","december"],
+    "en": ["", *ENGLISH_MONTHS],
     "es": ["", "enero","febrero","marzo","abril","mayo","junio",
                "julio","agosto","septiembre","octubre","noviembre","diciembre"],
     "ru": ["", "января","февраля","марта","апреля","мая","июня",
@@ -473,6 +496,11 @@ def _date(date_parts: Optional[dict], n2w: Optional[str], lang: str) -> list[str
 
     day_ord  = _n2w_safe(day, n2w, to="ordinal") or str(day)
     day_card = _n2w_safe(day, n2w) or str(day)
+    if "year" not in date_parts and base == "en":
+        # A written-out month can precede either a cardinal or an ordinal day.
+        forms = [day_ord, day_card] if date_parts.get("ordinal") else [day_card, day_ord]
+        return [f"{month_name} {form}" for form in forms] + [f"{month_name} the {day_ord}"]
+
     year_forms = _year(year, n2w, lang) if year > 99 else [str(year)]
 
     cands: list[str] = []

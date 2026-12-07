@@ -19,6 +19,7 @@ Opens at http://localhost:7860
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 import os
 from pathlib import Path
@@ -30,8 +31,6 @@ import numpy as np
 import gradio as gr
 
 from normalizer import NumberNormalizer
-from normalizer.detector import detect
-from normalizer.candidates import generate_candidates
 
 # ---------------------------------------------------------------------------
 # Globals set by parse_args() before the UI is built
@@ -57,22 +56,6 @@ LANGUAGES: dict[str, str] = {
 def run(audio_input, text: str, language: str):
     lang = LANGUAGES.get(language, "en")
 
-    # ── Detection preview ─────────────────────────────────────────────
-    spans = detect(text)
-    if not spans:
-        detection_md = "_No numbers detected in the input text._"
-    else:
-        lines = []
-        for s in spans:
-            cands = generate_candidates(
-                s, lang,
-                backend=_backend,
-                nemo_cache_dir=_nemo_cache_dir,
-            )
-            top5  = ", ".join(f'`{c}`' for c in cands[:5])
-            lines.append(f"**`{s.text}`** ({s.number_type.value}) → {top5}")
-        detection_md = "\n\n".join(lines)
-
     # ── Normalization ─────────────────────────────────────────────────
     audio_np: np.ndarray | None = None
     sr = 16000
@@ -87,14 +70,16 @@ def run(audio_input, text: str, language: str):
             audio_np /= 32768.0
 
     result = _normalizer.normalize(audio_np, text, lang=lang, sample_rate=sr)
-    
 
+    preview = []
     # ── Score display ─────────────────────────────────────────────────
     scores_md = ""
-    for original, candidate_scores in result.all_scores.items():
-        chosen = result.chosen_forms.get(original, "")
+    for decision in result.decisions:
+        original, chosen, candidate_scores = decision.span.text, decision.chosen, decision.scores
+        first_five = ", ".join(f"`{c}`" for c in list(candidate_scores)[:5])
+        preview.append(f"**`{original}`** ({decision.span.number_type.value}) → {first_five}")
         scores_md += f"### `{original}` → **`{chosen}`**\n"
-        if result.audio_used and any(v != 0.0 for v in candidate_scores.values()):
+        if decision.status == "scored":
             sorted_items = sorted(candidate_scores.items(), key=lambda x: x[1], reverse=True)
             lines = []
             for i, (cand, score) in enumerate(sorted_items):
@@ -105,11 +90,12 @@ def run(audio_input, text: str, language: str):
                     lines.append(f"`  ` `   -inf ` → {cand}")
             scores_md += "\n".join(lines) + "\n\n"
         else:
-            scores_md += "_Text-only mode — first candidate used._\n\n"
+            scores_md += f"_Used first candidate ({decision.status.replace('_', ' ')})._\n\n"
 
     if not scores_md:
         scores_md = "_No numbers to normalize._"
 
+    detection_md = "\n\n".join(preview) or "_No numbers detected in the input text._"
     return result.normalized_text, detection_md, scores_md
 
 
@@ -117,14 +103,15 @@ def run(audio_input, text: str, language: str):
 # UI
 # ---------------------------------------------------------------------------
 
-_EXAMPLES = [
+_AUDIO_DIR = Path(__file__).resolve().parent / "audio"
+_TEXT_EXAMPLES = [
     [None, 'the surcharge will be $31',                        "English"],
     [None, 'call us at 555-123-4567',                          "English"],
     [None, 'he was born in 1984',                              "English"],
     [None, 'pi is approximately 3.14',                         "English"],
     [None, 'the discount is 15%',                              "English"],
     [None, 'the meeting is on 3/15/2024',                      "English"],
-    [None, 'el precio es €25,50',                              "Spanish"],
+    [None, 'el precio es €25',                              "Spanish"],
     [None, 'родился в 1984 году',                              "Russian"],
 ]
 
@@ -139,8 +126,8 @@ Convert **written numbers** in text to their **spoken form**, optionally guided 
 
 | Mode | How |
 |------|-----|
-| **Audio-guided** | Upload audio → CTC scoring with [MMS](https://huggingface.co/facebook/mms-1b-all) selects the right verbalization |
-| **Text-only** | Leave audio empty → default `num2words` form is used (no model needed) |
+| **Audio-guided** | Upload audio → CTC scoring with [MMS](https://huggingface.co/facebook/mms-1b-all) ranks the candidate readings |
+| **Text-only** | Leave audio empty → first candidate is used (no model needed) |
         """)
 
         with gr.Row():
@@ -171,10 +158,28 @@ Convert **written numbers** in text to their **spoken form**, optionally guided 
                 out_detect = gr.Markdown(label="Detected numbers & candidates")
                 out_scores = gr.Markdown(label="CTC Scores")
 
+        recordings = json.loads((_AUDIO_DIR / "examples.json").read_text(encoding="utf-8"))
+        audio_examples = [
+            [str(_AUDIO_DIR / row["file"]), row["text"], row["language"]]
+            for row in recordings
+        ]
         gr.Examples(
-            examples=_EXAMPLES,
+            examples=audio_examples + _TEXT_EXAMPLES,
+            example_labels=[
+                *[f"Recording · {row['label']}" for row in recordings],
+                *[f"Text · {row[1]}" for row in _TEXT_EXAMPLES],
+            ],
             inputs=[audio_in, text_in, lang_in],
-            label="Examples (text-only mode)",
+            label="Choose a recording or a text example",
+        )
+
+        gr.Markdown(
+            "The 750 feet recording (elongman) and the 2.5 acres and 1858 recordings (Michele Fry) come from "
+            "[LibriTTS](https://www.openslr.org/60/), Google LLC, "
+            "[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). "
+            "The 12:30 recording is read by Linda Johnson for "
+            "[LJ Speech](https://keithito.com/LJ-Speech-Dataset/), public domain in the US. "
+            "All four clips are unmodified."
         )
 
         run_btn.click(

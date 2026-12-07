@@ -13,44 +13,37 @@ import sys
 from pathlib import Path
 
 import numpy as np
-import soundfile as sf
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from normalizer.candidates import generate_candidates
-from normalizer.detector import detect
-from normalizer.language_utils import get_mms_lang
-from normalizer.pipeline import _build_full_sentence
-from normalizer.scorer import CTCScorer
+from normalizer import NumberNormalizer, SpanDecision
 
 
 def load_audio(path: str) -> tuple[np.ndarray, int]:
+    import soundfile as sf
+
     audio, sr = sf.read(path, dtype="float32")
     if audio.ndim > 1:
         audio = audio[:, 0]
     return audio, sr
 
 
-def print_scores(
-    span_text: str,
-    span_type: str,
-    scores: dict[str, float],
-    gold_fragment: str | None = None,
-) -> None:
-    best = max(scores, key=scores.get)
+def print_scores(decision: SpanDecision, gold_fragment: str | None = None) -> None:
     col = 48
-
-    print(f"  Span: {span_text!r}  ({span_type})")
+    span = decision.span
+    print(f"  Span: {span.text!r} [{span.start}:{span.end}] ({span.number_type.value})")
     print(f"  {'Candidate':<{col}}  {'Score':>8}  Notes")
     print(f"  {'-' * col}  {'--------'}  -----")
 
-    for cand, score in sorted(scores.items(), key=lambda x: -x[1]):
+    for cand, score in sorted(decision.scores.items(), key=lambda x: -x[1]):
         notes = []
-        if cand == best:
-            notes.append("best")
+        if cand == decision.chosen:
+            notes.append("chosen")
         if gold_fragment and cand.lower().strip() == gold_fragment.lower().strip():
             notes.append("gold")
         score_str = f"{score:>8.3f}" if score > float("-inf") else "    -inf"
+        if decision.status != "scored":
+            score_str = "     n/a"
         print(f"  {cand:<{col}}  {score_str}  {', '.join(notes)}")
     print()
 
@@ -68,9 +61,7 @@ def main() -> None:
 
     entries = [json.loads(line) for line in jsonl_path.read_text().splitlines() if line.strip()]
     lang = args.lang
-    lang_mms = get_mms_lang(lang)
-
-    scorer = CTCScorer() if (not args.no_audio and lang_mms) else None
+    normalizer = NumberNormalizer()
 
     for idx, entry in enumerate(entries, 1):
         text = entry["input"]
@@ -85,41 +76,20 @@ def main() -> None:
         print()
 
         audio, sr = None, 16000
-        if scorer and audio_path:
+        if not args.no_audio and audio_path:
             try:
                 audio, sr = load_audio(audio_path)
             except Exception as e:
                 print(f"  [warn] Could not load audio: {e}")
 
-        spans = detect(text)
-        if not spans:
+        result = normalizer.normalize(audio, text, lang, sr)
+        if not result.spans:
             print("  No number spans detected.\n")
             continue
 
-        # Pre-compute candidates and default (first) form for every span.
-        all_candidates: dict[str, list[str]] = {
-            s.text: generate_candidates(s, lang) for s in spans
-        }
-        default_forms: dict[str, str] = {
-            s.text: all_candidates[s.text][0] for s in spans
-        }
-
-        for span in spans:
-            candidates = all_candidates[span.text]
-
-            if scorer and audio is not None and len(candidates) > 1:
-                # Build full-sentence variants: target span → candidate,
-                # all other spans → their default spoken form.
-                full_texts = [
-                    _build_full_sentence(text, spans, span, c, default_forms)
-                    for c in candidates
-                ]
-                raw_scores = scorer.score_candidates(audio, full_texts, lang_mms, sr)
-                # Remap {full_sentence: score} → {fragment: score}
-                scores = {c: raw_scores[full_texts[i]] for i, c in enumerate(candidates)}
-            else:
-                scores = {c: 0.0 for c in candidates}
-
+        for decision in result.decisions:
+            span = decision.span
+            print(f"  Selection: {decision.status}")
             # Try to identify which gold token corresponds to this span
             gold_fragment = None
             if gold:
@@ -131,7 +101,7 @@ def main() -> None:
                 if word_idx < len(gold_words):
                     gold_fragment = " ".join(gold_words[word_idx : word_idx + max(n_words, 3)])
 
-            print_scores(span.text, span.number_type.value, scores, gold_fragment)
+            print_scores(decision, gold_fragment)
 
         print()
 

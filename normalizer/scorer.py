@@ -8,7 +8,6 @@ highest score is the most likely spoken form in the audio.
 Design
 ------
 - Model: facebook/mms-1b-all (1,107 languages via per-language adapters)
-- Fallback: facebook/wav2vec2-large-xlsr-53 (53 languages, smaller)
 - Model weights are loaded lazily and cached between calls
 - Language adapters are hot-swapped via model.load_adapter()
 
@@ -18,8 +17,8 @@ CTC scoring
     log_p   = log_softmax(logits, dim=-1)     # [1, T, V]
     score   = -ctc_loss(log_p, tokens)        # higher = better
 
-We use reduction='mean' so scores are normalised by target length and
-thus comparable across candidates of different lengths.
+Scores use the CTC sequence log-likelihood per audio frame. Each candidate for
+one recording has the same denominator.
 
 Resample
 --------
@@ -29,6 +28,7 @@ Audio is always resampled to 16 kHz before passing to the model.
 from __future__ import annotations
 
 import logging
+import math
 import re
 from typing import Optional
 
@@ -128,6 +128,7 @@ class CTCScorer:
             return True
 
         except Exception as exc:
+            self._current_lang = None
             logger.warning("Failed to load model/adapter for '%s': %s", lang_mms, exc)
             return False
 
@@ -159,15 +160,12 @@ class CTCScorer:
         if not candidates:
             return {}
 
-        # Resample to 16 kHz if needed
-        if sample_rate != 16000:
-            audio = _resample(audio, sample_rate, 16000)
-
         if not self._ensure_loaded(lang_mms):
-            return {c: 0.0 for c in candidates}  # equal fallback
+            return dict.fromkeys(candidates, float("-inf"))
 
-        # ── Run encoder ───────────────────────────────────────────────
         try:
+            if sample_rate != 16000:
+                audio = _resample(audio, sample_rate, 16000)
             inputs = self._processor(
                 audio,
                 sampling_rate=16000,
@@ -177,7 +175,11 @@ class CTCScorer:
             input_values = inputs.input_values.to(self.device)
 
             # autocast: FP16 ops on CUDA, no-op on CPU
-            with torch.autocast(device_type=self.device.split(":")[0], dtype=self._dtype):
+            with torch.autocast(
+                device_type=self.device.split(":")[0],
+                dtype=self._dtype,
+                enabled=self.device.startswith("cuda"),
+            ):
                 logits = self._model(input_values).logits   # [1, T, V]
 
             # CTC loss requires FP32
@@ -185,7 +187,7 @@ class CTCScorer:
             T = log_probs.shape[1]
         except Exception as exc:
             logger.warning("Encoder error: %s", exc)
-            return {c: 0.0 for c in candidates}
+            return dict.fromkeys(candidates, float("-inf"))
 
         # ── Score each candidate ──────────────────────────────────────
         blank_id = self._processor.tokenizer.pad_token_id
@@ -197,10 +199,16 @@ class CTCScorer:
                 # score equally: hyphens ("ninety-nine" == "ninety nine"),
                 # zero placeholder "o" ("eight o five" == "eight oh five"),
                 # and am/pm spacing ("a m" == "am", "p m" == "pm").
-                text_for_tokens = " ".join(candidate.replace("-", " ").split())
-                text_for_tokens = re.sub(r"\bo\b(?!')", "oh", text_for_tokens)
-                text_for_tokens = re.sub(r"\ba\s+m\b", "am", text_for_tokens)
-                text_for_tokens = re.sub(r"\bp\s+m\b", "pm", text_for_tokens)
+                text_for_tokens = candidate.replace("-", " ")
+                if self._is_mms and lang_mms == "eng":
+                    # The English adapter emits lowercase words. Typography in the
+                    # surrounding transcript should not become acoustic targets.
+                    text_for_tokens = text_for_tokens.lower().replace("’", "'")
+                    text_for_tokens = re.sub(r"(?<!\w)'|'(?!\w)|[^\w\s']|_", " ", text_for_tokens)
+                    text_for_tokens = re.sub(r"\bo\b(?!')", "oh", text_for_tokens)
+                    text_for_tokens = re.sub(r"\ba\s+m\b", "am", text_for_tokens)
+                    text_for_tokens = re.sub(r"\bp\s+m\b", "pm", text_for_tokens)
+                text_for_tokens = " ".join(text_for_tokens.split())
                 token_ids = self._processor.tokenizer(text_for_tokens).input_ids
                 S = len(token_ids)
 
@@ -213,17 +221,18 @@ class CTCScorer:
                 in_len  = torch.tensor([T], dtype=torch.long, device=self.device)
                 tgt_len = torch.tensor([S], dtype=torch.long, device=self.device)
 
-                # CTC loss = -log P(y|x) per token; negate → log-likelihood score
+                # Rank complete target sequences on the same recording.
                 loss = F.ctc_loss(
                     log_probs.permute(1, 0, 2),  # [T, 1, V]
                     targets,
                     in_len,
                     tgt_len,
                     blank=blank_id,
-                    reduction="mean",
-                    zero_infinity=True,
+                    reduction="sum",
+                    zero_infinity=False,
                 )
-                scores[candidate] = -loss.item()
+                score = -loss.item() / T
+                scores[candidate] = score if math.isfinite(score) else float("-inf")
 
             except Exception as exc:
                 logger.debug("Scoring error for '%s': %s", candidate, exc)
@@ -247,7 +256,7 @@ class CTCScorer:
             raise ValueError("candidates list is empty")
 
         scores = self.score_candidates(audio, candidates, lang_mms, sample_rate)
-        valid = {c: s for c, s in scores.items() if s > float("-inf")}
+        valid = {c: s for c, s in scores.items() if math.isfinite(s)}
 
         if not valid:
             logger.warning("All candidates scored -inf; using first as fallback.")
@@ -268,12 +277,7 @@ def _resample(audio: np.ndarray, orig_sr: int, target_sr: int) -> np.ndarray:
         return librosa.resample(audio.astype(np.float32), orig_sr=orig_sr, target_sr=target_sr)
     except ImportError:
         pass
-    try:
-        import torchaudio
-        waveform = torch.from_numpy(audio.astype(np.float32)).unsqueeze(0)
-        resampled = torchaudio.functional.resample(waveform, orig_sr, target_sr)
-        return resampled.squeeze(0).numpy()
-    except Exception:
-        pass
-    logger.warning("Could not resample audio — using raw (may degrade quality).")
-    return audio
+    import torchaudio
+    waveform = torch.from_numpy(audio.astype(np.float32)).unsqueeze(0)
+    resampled = torchaudio.functional.resample(waveform, orig_sr, target_sr)
+    return resampled.squeeze(0).numpy()

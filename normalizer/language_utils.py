@@ -14,6 +14,7 @@ from typing import Optional
 # Maps lowercase normalised input → num2words lang string
 # ---------------------------------------------------------------------------
 _NUM2WORDS_MAP: dict[str, str] = {
+    **{code: code for code in ("de", "fr", "it", "nl", "pl", "pt", "sv")},
     # English
     "en": "en", "eng": "en", "en-us": "en", "en-gb": "en_GB",
     "en-in": "en_IN", "en-ng": "en_NG",
@@ -83,7 +84,8 @@ def get_mms_lang(lang: str) -> Optional[str]:
 
 def get_base_lang(lang: str) -> str:
     """Return the base language tag (strip region/script subtags)."""
-    return _normalise_key(lang).split("-")[0].split("_")[0]
+    base = _normalise_key(lang).split("-")[0].split("_")[0]
+    return {"eng": "en", "spa": "es", "rus": "ru"}.get(base, base)
 
 
 def get_digit_words(lang: str) -> list[str]:
