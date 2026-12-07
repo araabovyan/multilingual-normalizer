@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Evaluate the NumberNormalizer pipeline on data/samples_with_audio.jsonl.
+Evaluate the NumberNormalizer pipeline on a labeled JSONL manifest.
 
 Each sample is run through the audio-guided pipeline and the output is compared
 to the ground_truth field.  Two metrics are reported:
@@ -14,10 +14,8 @@ candidate list and CTC score for every detected number span in that sample.
 
 Usage
 -----
-    python scripts/eval_on_samples.py
-    python scripts/eval_on_samples.py --backend nemo
-    python scripts/eval_on_samples.py --backend nemo --nemo-cache-dir ./nemo_cache
-    python scripts/eval_on_samples.py [--data PATH] [--audio-dir DIR] [--out PATH]
+    python scripts/eval_on_samples.py --data MANIFEST --audio-dir AUDIO_ROOT --out RESULTS
+    python scripts/eval_on_samples.py --text-only --data MANIFEST --out RESULTS
 """
 
 from __future__ import annotations
@@ -85,8 +83,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Evaluate normalizer on labeled samples.")
     parser.add_argument(
         "--data",
-        default=str(DEFAULT_DATA),
-        help="Path to the .jsonl evaluation file (default: data/samples_with_audio.jsonl)",
+        help="Path to a JSONL manifest (text-only default: data/samples_with_audio.jsonl)",
     )
     parser.add_argument(
         "--audio-dir",
@@ -122,7 +119,10 @@ def main() -> None:
     parser.add_argument("--text-only", action="store_true", help="Evaluate the first candidate without audio")
     args = parser.parse_args()
 
-    data_path = Path(args.data)
+    if args.data is None and not args.text_only:
+        parser.error("Audio evaluation requires --data with a manifest for your recordings. "
+                     "For the public benchmark, see docs/benchmarks/public-audio.md.")
+    data_path = Path(args.data) if args.data is not None else DEFAULT_DATA
     audio_root = Path(args.audio_dir)
     out_path = Path(args.out) if args.out else data_path.parent / "eval_details.jsonl"
 
