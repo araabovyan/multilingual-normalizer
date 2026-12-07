@@ -67,3 +67,29 @@ def test_impossible_ctc_alignment_and_model_failure(monkeypatch):
     assert scores["aa"] == float("-inf")
     monkeypatch.setattr(scorer, "_ensure_loaded", lambda lang: False)
     assert scorer.score_candidates(audio, ["a"], "eng") == {"a": float("-inf")}
+
+
+def test_english_ctc_compares_sequence_probabilities_on_the_same_frames(monkeypatch):
+    torch = pytest.importorskip("torch")
+    from normalizer.scorer import CTCScorer
+
+    class Processor:
+        class tokenizer:
+            pad_token_id = 0
+
+            def __init__(self, text):
+                self.input_ids = [{"a": 1, "b": 2}[ch] for ch in text]
+
+        def __call__(self, *args, **kwargs):
+            return SimpleNamespace(input_values=torch.zeros(1, 80))
+
+    # P(a) includes (a,a), (a,blank), and (blank,a). P(ab) has one path.
+    probs = torch.tensor([[[0.05, 0.90, 0.05], [0.05, 0.51, 0.44]]])
+    scorer = CTCScorer(device="cpu")
+    monkeypatch.setattr(scorer, "_ensure_loaded", lambda lang: True)
+    scorer._processor = Processor()
+    scorer._model = lambda x: SimpleNamespace(logits=probs.log())
+    scores = scorer.score_candidates(np.zeros(80), ["A!", "ab"], "eng")
+    assert scores["A!"] == pytest.approx(np.log(.90 * .51 + .90 * .05 + .05 * .51) / 2)
+    assert scores["ab"] == pytest.approx(np.log(.90 * .44) / 2)
+    assert scores["A!"] > scores["ab"]

@@ -28,9 +28,9 @@ class Sample(NamedTuple):
     wav: Path
 
 
-def samples(corpus: str, root: Path) -> Iterator[Sample]:
+def samples(corpus: str, root: Path, split: str = "test-clean") -> Iterator[Sample]:
     if corpus == "libritts":
-        for path in (root / "test-clean").rglob("*.original.txt"):
+        for path in (root / split).rglob("*.original.txt"):
             stem = path.name.removesuffix(".original.txt")
             reference = path.with_name(stem + ".normalized.txt")
             yield Sample(
@@ -66,9 +66,13 @@ def main() -> None:
     parser.add_argument("root", type=Path, help="Extracted LibriTTS or LJSpeech-1.1 directory")
     parser.add_argument("out", type=Path, help="Per-utterance results (.jsonl)")
     parser.add_argument("--model", default="facebook/mms-1b-all", help="Model ID or local snapshot")
+    parser.add_argument("--split", choices=["test-clean", "dev-clean"], default="test-clean",
+                        help="LibriTTS partition (default: test-clean)")
     args = parser.parse_args()
+    if args.corpus != "libritts" and args.split != "test-clean":
+        parser.error("--split is only available for LibriTTS")
 
-    rows = list(samples(args.corpus, args.root))
+    rows = list(samples(args.corpus, args.root, args.split))
     eligible = [
         s for s in rows
         if re.search("[0-9]", s.written) and s.reference.strip()

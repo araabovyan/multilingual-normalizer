@@ -17,8 +17,8 @@ CTC scoring
     log_p   = log_softmax(logits, dim=-1)     # [1, T, V]
     score   = -ctc_loss(log_p, tokens)        # higher = better
 
-We use reduction='mean' so scores are normalised by target length and
-thus comparable across candidates of different lengths.
+Scores use the CTC sequence log-likelihood per audio frame. Each candidate for
+one recording has the same denominator.
 
 Resample
 --------
@@ -199,10 +199,16 @@ class CTCScorer:
                 # score equally: hyphens ("ninety-nine" == "ninety nine"),
                 # zero placeholder "o" ("eight o five" == "eight oh five"),
                 # and am/pm spacing ("a m" == "am", "p m" == "pm").
-                text_for_tokens = " ".join(candidate.replace("-", " ").split())
-                text_for_tokens = re.sub(r"\bo\b(?!')", "oh", text_for_tokens)
-                text_for_tokens = re.sub(r"\ba\s+m\b", "am", text_for_tokens)
-                text_for_tokens = re.sub(r"\bp\s+m\b", "pm", text_for_tokens)
+                text_for_tokens = candidate.replace("-", " ")
+                if self._is_mms and lang_mms == "eng":
+                    # The English adapter emits lowercase words. Typography in the
+                    # surrounding transcript should not become acoustic targets.
+                    text_for_tokens = text_for_tokens.lower().replace("’", "'")
+                    text_for_tokens = re.sub(r"(?<!\w)'|'(?!\w)|[^\w\s']|_", " ", text_for_tokens)
+                    text_for_tokens = re.sub(r"\bo\b(?!')", "oh", text_for_tokens)
+                    text_for_tokens = re.sub(r"\ba\s+m\b", "am", text_for_tokens)
+                    text_for_tokens = re.sub(r"\bp\s+m\b", "pm", text_for_tokens)
+                text_for_tokens = " ".join(text_for_tokens.split())
                 token_ids = self._processor.tokenizer(text_for_tokens).input_ids
                 S = len(token_ids)
 
@@ -215,17 +221,17 @@ class CTCScorer:
                 in_len  = torch.tensor([T], dtype=torch.long, device=self.device)
                 tgt_len = torch.tensor([S], dtype=torch.long, device=self.device)
 
-                # CTC loss = -log P(y|x) per token; negate → log-likelihood score
+                # Rank complete target sequences on the same recording.
                 loss = F.ctc_loss(
                     log_probs.permute(1, 0, 2),  # [T, 1, V]
                     targets,
                     in_len,
                     tgt_len,
                     blank=blank_id,
-                    reduction="mean",
+                    reduction="sum",
                     zero_infinity=False,
                 )
-                score = -loss.item()
+                score = -loss.item() / T
                 scores[candidate] = score if math.isfinite(score) else float("-inf")
 
             except Exception as exc:

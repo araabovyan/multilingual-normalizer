@@ -19,7 +19,7 @@ try:
 except ImportError:
     _N2W_OK = False
 
-from .detector import NumberSpan, NumberType, CURRENCY_SYMBOLS
+from .detector import NumberSpan, NumberType, CURRENCY_SYMBOLS, ENGLISH_MONTHS
 from .language_utils import (
     get_num2words_lang,
     get_base_lang,
@@ -101,6 +101,11 @@ def generate_candidates(
         cands = _date(span.date_parts, n2w, lang)
     elif span.number_type == NumberType.PHONE:
         cands = _phone(span.raw_digits or "", n2w, lang)
+    elif span.number_type == NumberType.DECADE:
+        # Pluralize a year reading, excluding digit-by-digit serial readings.
+        digit_forms = set(_digits_spoken_variants(str(span.integer), lang))
+        cands = [form[:-1] + "ies" if form.endswith("y") else form + "s"
+                 for form in _year(span.integer, n2w, lang) if form not in digit_forms]
     elif span.number_type == NumberType.YEAR:
         cands = _year(span.integer, n2w, lang)
     elif span.number_type == NumberType.TIME:
@@ -460,8 +465,7 @@ def _year(n: int, n2w: Optional[str], lang: str) -> list[str]:
 # ---------------------------------------------------------------------------
 
 _MONTHS: dict[str, list[str]] = {
-    "en": ["", "january","february","march","april","may","june",
-               "july","august","september","october","november","december"],
+    "en": ["", *ENGLISH_MONTHS],
     "es": ["", "enero","febrero","marzo","abril","mayo","junio",
                "julio","agosto","septiembre","octubre","noviembre","diciembre"],
     "ru": ["", "января","февраля","марта","апреля","мая","июня",
@@ -483,6 +487,11 @@ def _date(date_parts: Optional[dict], n2w: Optional[str], lang: str) -> list[str
 
     day_ord  = _n2w_safe(day, n2w, to="ordinal") or str(day)
     day_card = _n2w_safe(day, n2w) or str(day)
+    if "year" not in date_parts and base == "en":
+        # A written-out month can precede either a cardinal or an ordinal day.
+        forms = [day_ord, day_card] if date_parts.get("ordinal") else [day_card, day_ord]
+        return [f"{month_name} {form}" for form in forms] + [f"{month_name} the {day_ord}"]
+
     year_forms = _year(year, n2w, lang) if year > 99 else [str(year)]
 
     cands: list[str] = []

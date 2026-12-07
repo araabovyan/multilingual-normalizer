@@ -303,7 +303,7 @@ class NumberNormalizer:
         -------
         NormalizationResult
         """
-        spans = detect(text)
+        spans = detect(text, lang)
         if not spans:
             return NormalizationResult(
                 original_text=text, normalized_text=text,
@@ -366,6 +366,8 @@ class NumberNormalizer:
             span = decision.span
             repl = decision.chosen
             if get_base_lang(lang) == "en":
+                if span.number_type == NumberType.DATE and span.text[:1].isupper():
+                    repl = repl[:1].upper() + repl[1:]
                 # Normalize standalone "o" as zero placeholder → "oh"
                 repl = re.sub(r"\bo\b(?!')", "oh", repl)
                 # For ORDINAL spans only: apply ordinal compound hyphenation

@@ -285,3 +285,25 @@ def test_nemo_alternates_must_be_spoken_and_preserve_cardinal_spelling(monkeypat
     assert candidates[0] == "zweiundvierzig"
     assert "vier zwei" in candidates
     assert all(not any(ch.isdecimal() for ch in c) for c in candidates)
+
+
+def test_named_month_day_keeps_both_spoken_readings_and_exact_offsets():
+    text = "Meet Nov. 7, then November 21st."
+    first, second = detect(text, "en-GB")
+    assert [text[s.start:s.end] for s in (first, second)] == ["Nov. 7", "November 21st"]
+    assert first.number_type == second.number_type == NumberType.DATE
+    options = generate_candidates(first, "en", backend="num2words")
+    assert options[:2] == ["november seven", "november seventh"]
+    assert generate_candidates(second, "en", backend="num2words")[0] == "november twenty-first"
+    for other in ("February 30", "May 2,000", "May 4.5", "May 9%"):
+        assert all(s.number_type != NumberType.DATE for s in detect(other))
+    assert detect("November 7", "es")[0].text == "7"
+
+
+def test_decades_and_grouped_fraction_consume_the_complete_expression():
+    decade, fraction = detect("In the 1970s the ratio was 3/12,000.")
+    assert decade.number_type == NumberType.DECADE
+    assert generate_candidates(decade, "en", backend="num2words")[0] == "nineteen seventies"
+    assert fraction.text == "3/12,000"
+    assert fraction.fraction_parts == {"numerator": 3, "denominator": 12000}
+    assert "three twelve thousandths" in generate_candidates(fraction, "en", backend="num2words")
