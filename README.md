@@ -2,13 +2,15 @@
 
 Make the numbers in a speech transcript match what the speaker said.
 
-**How did the narrator read “750 feet”?** [▶ Listen to the 19-second recording](https://cdn.jsdelivr.net/gh/araabovyan/multilingual-normalizer@68d8c0cccee177141a7a77b13092d77fa4571b26/demo/audio/5105_28241_000021_000003.wav)
+**How did the narrator read “750 feet”?** Press play and turn on sound in the 19-second clip below.
+
+https://github.com/user-attachments/assets/d0fd6185-2062-492f-937f-5c3f2bfc4c04
 
 | Text only | Guided by the recording |
 | --- | --- |
 | seven hundred **and** fifty feet | seven hundred fifty feet |
 
-Read by elongman, from *Off on a Comet!* Unmodified LibriTTS recording, Google LLC, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [Recording credits](https://github.com/araabovyan/multilingual-normalizer/blob/main/demo/audio/README.md)
+Read by elongman, from *Off on a Comet!* The player pairs the full LibriTTS clip with a title card. Audio re-encoded from the original WAV, Google LLC, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [Recording credits and original WAV](https://github.com/araabovyan/multilingual-normalizer/blob/main/demo/audio/README.md)
 
 For TTS and ASR dataset preparation, the normalizer generates possible readings, scores them against the recording, and inserts the selected words at the original character offsets.
 
@@ -16,7 +18,7 @@ Audio-guided selection matched 66/76 LibriTTS test-clean references, 46/46 on a 
 
 ## Try it with text
 
-Install v0.1.0 from PyPI with Python 3.10 or newer. To try the source checkout before publication, use `python -m pip install .`.
+Install v0.1.0 from PyPI with Python 3.10 or newer.
 
 ```sh
 python -m pip install multilingual-normalizer==0.1.0
@@ -25,6 +27,36 @@ normalize-numbers --backend num2words --text 'There are 42 items.' --lang en
 ```
 
 The base install uses NumPy and num2words. Text-only mode picks the first candidate. It works offline after installation.
+
+## Try it on a dataset
+
+Run the two-row example with the published package and the recordings in this repository. The first audio-scored row loads the model and English adapter, downloading them if needed.
+
+```sh
+git clone https://github.com/araabovyan/multilingual-normalizer.git
+cd multilingual-normalizer
+python -m pip install 'multilingual-normalizer[audio]==0.1.0'
+python examples/normalize_dataset.py examples/mini.jsonl normalized.jsonl
+```
+
+| Input transcript | Normalized output | Audio used |
+| --- | --- | --- |
+| HECTARE Roughly 2.5 acres | HECTARE Roughly two point five acres | No · one candidate |
+| ARRIVAL FROM MARYLAND, 1858. | ARRIVAL FROM MARYLAND, eighteen fifty-eight. | Yes · compared readings |
+
+**Measured time:** 5.90 seconds from launch to exit for 6.10 seconds of audio on an Intel Core i7-10700 CPU with four inference threads. That includes loading cached MMS weights and the English adapter. The script reported 5.12 seconds inside the process. A first-time download adds to the runtime.
+
+To try your own recordings, save one JSON object per line in `my-data.jsonl`. Use paths relative to that file or absolute paths. Each transcript should match one complete clip. The optional `lang` field defaults to `en`.
+
+```json
+{"audio":"clips/arrival.wav","text":"ARRIVAL FROM MARYLAND, 1858.","lang":"en"}
+```
+
+```sh
+python examples/normalize_dataset.py my-data.jsonl normalized.jsonl
+```
+
+The output keeps your input fields and adds `normalized_text` and `audio_used`. A true value means at least one number in the row received an acoustic score. The script handles mono or multichannel WAVs and reuses the model across rows. Use `--device cuda` to run on a GPU.
 
 ## Try it with a recording
 
@@ -49,7 +81,7 @@ nn = NumberNormalizer(candidate_backend="num2words")
 result = nn.normalize(audio, "HECTARE Roughly 2.5 acres", "en", sr)
 print(result.normalized_text)
 for decision in result.decisions:
-    print(decision.span.span, decision.chosen, decision.status)
+    print(decision.span.text, decision.chosen, decision.status)
 ```
 
 Use mono audio for the Python API. The CLI mixes stereo to mono. The ordered `decisions` list distinguishes repeated occurrences of the same token. A `scored` decision used a finite acoustic score. Other statuses are `text_only`, `single_candidate`, `unmapped_language`, and `scoring_failed`. These use the first candidate. `result.audio_used` is true if at least one decision was scored. The older `chosen_forms` and `all_scores` dictionaries expose the last occurrence of each token.
