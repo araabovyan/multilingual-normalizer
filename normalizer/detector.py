@@ -13,6 +13,7 @@ Supported number types
 - PERCENTAGE 31%, 3.14%
 - DATE       3/15/2024, 15-03-2024, 2024-03-15 and English month/day expressions
 - PHONE      555-123-4567, (555) 123-4567, +1-800-555-1234
+- IDENTIFIER English number labels (No. 42-B) and explicitly introduced serials
 - DECADE     English plural decades such as 1980s
 - YEAR       1984, 2024  (4-digit numbers in range 1000–2099)
 """
@@ -40,6 +41,7 @@ class NumberType(str, Enum):
     PERCENTAGE = "percentage"
     DATE       = "date"
     PHONE      = "phone"
+    IDENTIFIER = "identifier"
     DECADE     = "decade"
     YEAR       = "year"
     TIME       = "time"
@@ -59,9 +61,11 @@ class NumberSpan:
     number_type: NumberType
     currency_symbol: Optional[str] = None  # "$", "€", etc.
     date_parts: Optional[dict] = None      # {"day":15, "month":3, "year":2024}
-    raw_digits: Optional[str] = None       # digits only (phone numbers)
+    raw_digits: Optional[str] = None       # phone/identifier digits or literal dotted version
     time_parts: Optional[dict] = None      # {"hour": 8, "minute": 5}
     fraction_parts: Optional[dict] = None  # {"numerator": 1, "denominator": 2}
+
+    identifier_affixes: Optional[tuple[str, str]] = None  # spoken prefix and suffix
 
     @property
     def span(self) -> tuple[int, int]:
@@ -183,6 +187,14 @@ _ENGLISH_PATTERNS = [
         rf"\b(?P<month>{_MONTH_PATTERN})\.?[ \t]+(?P<day>0?[1-9]|[12]\d|3[01])"
         r"(?P<suffix>st|nd|rd|th)?\b(?![.,/:]\d|%)", re.IGNORECASE
     )),
+    ("number_label", re.compile(
+        r"\bNo\.[ \t]+(?P<digits>\d{1,3}(?:,\d{3})+|\d+)(?:-(?P<suffix>[a-z]))?"
+        r"(?!\w|[.,/:]\d|[%/-])", re.IGNORECASE
+    )),
+    ("serial_id", re.compile(
+        r"\b(?:serial(?:[ \t]+number)?|model|part[ \t]+number|code)[ \t]+"
+        r"(?P<id>(?P<prefix>[a-z])-?(?P<digits>[0-9]+))(?!\w|[./-]\w)", re.IGNORECASE
+    )),
     ("decade", re.compile(r"\b(?:1[0-9]{2}|20[0-9])0['’]?s\b", re.IGNORECASE)),
 ]
 
@@ -201,7 +213,7 @@ def detect(text: str, lang: str = "en") -> list[NumberSpan]:
         for m in pattern.finditer(text):
             span = _build_span(kind, m)
             if span is not None:
-                raw.append((m.start(), m.end(), span))
+                raw.append((span.start, span.end, span))
 
     # Sort by start position; on ties prefer longer match (more specific)
     raw.sort(key=lambda t: (t[0], -(t[1] - t[0])))
@@ -255,6 +267,17 @@ def _build_span(kind: str, m: re.Match) -> Optional[NumberSpan]:
             return None
         return NumberSpan(start, end, raw, day, None, None, NumberType.DATE,
                           date_parts={"day": day, "month": month, "ordinal": bool(m["suffix"])})
+
+    if kind in {"number_label", "serial_id"}:
+        digits = m["digits"].replace(",", "")
+        if kind == "number_label":
+            prefix = "Number" if raw[0].isupper() else "number"
+            suffix = m["suffix"] or ""
+        else:
+            raw, start, end = m["id"], m.start("id"), m.end("id")
+            prefix, suffix = m["prefix"], ""
+        return NumberSpan(start, end, raw, int(digits), None, None, NumberType.IDENTIFIER,
+                          raw_digits=digits, identifier_affixes=(prefix, suffix))
 
     if kind == "decade":
         return NumberSpan(start, end, raw, int(raw[:4]), None, None, NumberType.DECADE)

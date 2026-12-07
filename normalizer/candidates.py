@@ -64,7 +64,8 @@ def generate_candidates(
     """
     # ── NeMo backend ────────────────────────────────────────────────────────
     nemo_cands: list[str] = []
-    if backend == "nemo":
+    # Preserve the literal letters of identifiers and vary only their numeric part.
+    if backend == "nemo" and span.number_type != NumberType.IDENTIFIER:
         from .nemo_candidates import generate_candidates_nemo
         raw_nemo = generate_candidates_nemo(span, lang, nemo_n_tagged, nemo_cache_dir)
         # Sanitize NeMo candidates:
@@ -101,6 +102,14 @@ def generate_candidates(
         cands = _date(span.date_parts, n2w, lang)
     elif span.number_type == NumberType.PHONE:
         cands = _phone(span.raw_digits or "", n2w, lang)
+    elif span.number_type == NumberType.IDENTIFIER:
+        prefix, suffix = span.identifier_affixes or ("", "")
+        digits = span.raw_digits or str(span.integer)
+        readings = _cardinal(span.integer, n2w, lang)
+        if len(prefix) == 1 or digits.startswith("0"):
+            readings = _digits_spoken_variants(digits, lang) + readings
+        cands = [" ".join(part for part in (prefix, reading, suffix) if part)
+                 for reading in readings]
     elif span.number_type == NumberType.DECADE:
         # Pluralize a year reading, excluding digit-by-digit serial readings.
         digit_forms = set(_digits_spoken_variants(str(span.integer), lang))

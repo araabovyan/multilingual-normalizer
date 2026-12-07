@@ -46,6 +46,6 @@ Use mono audio for the Python API. The CLI mixes stereo to mono. The ordered `de
 
 - Install `.[nemo]` for optional NeMo WFST candidates, or `.[audio,nemo]` to combine them with acoustic selection. The default backend tries NeMo first and falls back to num2words. Use `--backend num2words` for the lightweight path.
 - Install `.[demo]` and run `python demo/app.py --backend num2words` from the checkout for the Gradio interface. Open `http://localhost:7860`. Add the `nemo` extra to try WFST candidates there.
-- The detector handles cardinals, ordinals, years, English decades and month names with days, numeric dates, currency, percentages, decimals, phone numbers, times, fractions and versions. Two-part slash expressions such as `3/15` are treated as fractions. Use a full date such as `3/15/2024` for a calendar reading.
+- The detector handles cardinals, ordinals, years, English decades and month names with days, numeric dates, currency, percentages, decimals, phone numbers, times, fractions, versions, and English number labels and serials such as `No. 42-B` or `serial number X004`. Two-part slash expressions such as `3/15` are treated as fractions. Use a full date such as `3/15/2024` for a calendar reading.
 
 See the [language matrix](docs/LANGUAGES.md), [benchmark protocol and results](docs/BENCHMARK.md), [contributor guide](CONTRIBUTING.md), and [roadmap](docs/ROADMAP.md). The project code is distributed under the [MIT license](LICENSE).

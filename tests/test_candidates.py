@@ -307,3 +307,13 @@ def test_decades_and_grouped_fraction_consume_the_complete_expression():
     assert fraction.text == "3/12,000"
     assert fraction.fraction_parts == {"numerator": 3, "denominator": 12000}
     assert "three twelve thousandths" in generate_candidates(fraction, "en", backend="num2words")
+
+
+def test_english_identifier_labels_and_serials_preserve_letters_and_zeros():
+    text = "See No. 142-B and serial number X004."
+    label, serial = detect(text)
+    assert [text[s.start:s.end] for s in (label, serial)] == ["No. 142-B", "X004"]
+    assert "Number one forty-two B" in generate_candidates(label, "en", backend="num2words")
+    assert generate_candidates(serial, "en", backend="num2words")[0] == "X zero zero four"
+    assert detect("A B12 supplement") == []
+    assert detect("No. 9.3")[0].number_type == NumberType.DECIMAL

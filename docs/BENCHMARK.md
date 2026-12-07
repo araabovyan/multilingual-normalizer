@@ -29,7 +29,7 @@ To pin the acoustic weights, pass `--model /path/to/models--facebook--mms-1b-all
 
 A manifest row contains `sentence`, `ground_truth`, `class`, `audio_filepath`, and optionally `lang` (default English). Relative audio paths resolve against `--audio-dir`, which defaults to the repository root. The evaluator reports full-sentence exact match after lowercasing and collapsing whitespace, and the mean of per-sentence word error rates. Punctuation and hyphens count. Elapsed time includes first-use initialization. Each JSONL result records the prediction, reference, span offsets, candidates, selection status and acoustic scores. Unscored values are JSON null. Check the error count and fallback count before comparing accuracy.
 
-## English development results
+## Historical English development results
 
 | Candidates | Selection | 25-row manifest | 44-row manifest | Combined exact match | Mean WER | Mean seconds/row |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -38,7 +38,7 @@ A manifest row contains `sentence`, `ground_truth`, `class`, `audio_filepath`, a
 | NeMo + num2words | First candidate | 8/25 | 21/44 | 29/69 (42.0%) | 0.213 | 0.46 |
 | NeMo + num2words | MMS CTC | 23/25 | 37/44 | 60/69 (87.0%) | 0.040 | 1.45 |
 
-The 25-row manifest is `samples_with_audio.jsonl`. The 44-row manifest is `samples_1_with_audio.jsonl`. All 276 evaluations completed with zero processing errors and zero acoustic fallbacks. The num2words audio run used acoustic scores on 65 recordings. The combined backend used them on 67. The other recordings had a single candidate per span. The NeMo rows use this project's merged candidate list with up to 30 tagged options. Standalone deterministic NeMo and NeMo's own audio-assisted selector still need separate comparisons.
+These figures were recorded before the public-corpus scoring changes. Current code and public results are compared in the [public benchmark](benchmarks/public-audio.md). The 25-row manifest is `samples_with_audio.jsonl`. The 44-row manifest is `samples_1_with_audio.jsonl`. All 276 evaluations completed with zero processing errors and zero acoustic fallbacks. The num2words audio run used acoustic scores on 65 recordings. The combined backend used them on 67. The other recordings had a single candidate per span. The NeMo rows use this project's merged candidate list with up to 30 tagged options. The public benchmark includes standalone deterministic and audio-assisted NeMo.
 
 Measured on Linux with an Intel Core i7-10700 CPU, four OpenMP threads, Python 3.10.12, torch 2.5.1+cu121 (CPU inference), transformers 5.3.0, num2words 0.5.14 and nemo-text-processing 1.1.0. Each manifest and mode ran in a separate process, with cached English grammars and MMS snapshot `3d33597edbdaaba14a8e858e2c8caa76e3cec0cd`. Timings include first-row setup and vary with cache, hardware and system load.
 
