@@ -2,7 +2,7 @@
 
 Make the numbers in a speech transcript match the recording. A speaker can read `1200` as “twelve hundred” or “one thousand two hundred.” For TTS and ASR dataset preparation, the normalizer generates possible readings, scores each in the context of the sentence with a CTC acoustic model, and inserts the selected words at the original character offsets.
 
-On two public English audiobook datasets, audio-guided selection matched 53 of 76 LibriTTS references and 96 of 100 LJ Speech references. Text-only selection matched 53 and 91 respectively. Standalone deterministic NeMo led on LibriTTS (64 of 76) and the audio-guided project led on the LJ Speech sample. [Five-method comparison and per-recording results](docs/benchmarks/public-audio.md)
+Audio-guided selection matched 66/76 LibriTTS test-clean references, 46/46 on a separate LibriTTS dev-clean check, and 95/100 on LJ Speech. The strongest standalone NeMo result on each set was 64/76, 43/46 and 93/100 respectively. LibriTTS test-clean and LJ Speech informed the fixes. [Protocol and per-recording results](docs/benchmarks/public-audio.md)
 
 ## Try it with text
 
