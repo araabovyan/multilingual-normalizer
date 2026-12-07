@@ -19,6 +19,7 @@ Opens at http://localhost:7860
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 import os
 from pathlib import Path
@@ -102,7 +103,8 @@ def run(audio_input, text: str, language: str):
 # UI
 # ---------------------------------------------------------------------------
 
-_EXAMPLES = [
+_AUDIO_DIR = Path(__file__).resolve().parent / "audio"
+_TEXT_EXAMPLES = [
     [None, 'the surcharge will be $31',                        "English"],
     [None, 'call us at 555-123-4567',                          "English"],
     [None, 'he was born in 1984',                              "English"],
@@ -156,10 +158,28 @@ Convert **written numbers** in text to their **spoken form**, optionally guided 
                 out_detect = gr.Markdown(label="Detected numbers & candidates")
                 out_scores = gr.Markdown(label="CTC Scores")
 
+        recordings = json.loads((_AUDIO_DIR / "examples.json").read_text(encoding="utf-8"))
+        audio_examples = [
+            [str(_AUDIO_DIR / row["file"]), row["text"], row["language"]]
+            for row in recordings
+        ]
         gr.Examples(
-            examples=_EXAMPLES,
+            examples=audio_examples + _TEXT_EXAMPLES,
+            example_labels=[
+                *[f"Recording · {row['label']}" for row in recordings],
+                *[f"Text · {row[1]}" for row in _TEXT_EXAMPLES],
+            ],
             inputs=[audio_in, text_in, lang_in],
-            label="Examples (text-only mode)",
+            label="Choose a recording or a text example",
+        )
+
+        gr.Markdown(
+            "The 750 feet recording (elongman) and the 2.5 acres and 1858 recordings (Michele Fry) come from "
+            "[LibriTTS](https://www.openslr.org/60/), Google LLC, "
+            "[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). "
+            "The 12:30 recording is read by Linda Johnson for "
+            "[LJ Speech](https://keithito.com/LJ-Speech-Dataset/), public domain in the US. "
+            "All four clips are unmodified."
         )
 
         run_btn.click(

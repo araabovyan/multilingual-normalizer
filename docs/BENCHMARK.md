@@ -1,6 +1,8 @@
 # Evaluating spoken number choices
 
-The checkout includes two English development manifests. Some rows use the same written sentence with different recordings. For example, the first two stadium-capacity recordings say “twelve hundred” and “one thousand two hundred.” Audio-guided selection with num2words candidates matched both references.
+For the public-corpus comparison, demo recordings and standalone NeMo baselines, see [the public audio benchmark](benchmarks/public-audio.md).
+
+The following historical development check uses recordings with unverified provenance. Use the licensed demo clips when sharing examples. The checkout includes two English development manifests. Some rows use the same written sentence with different recordings. For example, the first two stadium-capacity recordings say “twelve hundred” and “one thousand two hundred.” Audio-guided selection with num2words candidates matched both references.
 
 ## Repeat the comparison
 

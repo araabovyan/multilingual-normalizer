@@ -16,6 +16,6 @@
 
 ## Launch-post draft
 
-How did the speaker read “1200”? Multilingual Normalizer generates possible readings and scores them against a recording so speech dataset builders can match a transcript to the words spoken. Try the two stadium-capacity examples in the repository and inspect the score for each reading. We'd welcome labeled examples where a candidate is missing or the model selects the wrong one. Include the language, written number and words you hear.
+How did the speaker read “1200”? Multilingual Normalizer generates possible readings and scores them against a recording so speech dataset builders can match a transcript to the words spoken. Try the 750-foot elevation recording in the demo and compare the scores for “seven hundred fifty” and “seven hundred and fifty.” We'd welcome labeled examples where a candidate is missing or the model selects the wrong one. Include the language, written number and words you hear.
 
 Add the verified release, benchmark and demo links when available.

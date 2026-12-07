@@ -2,7 +2,7 @@
 
 Make the numbers in a speech transcript match the recording. A speaker can read `1200` as “twelve hundred” or “one thousand two hundred.” For TTS and ASR dataset preparation, the normalizer generates possible readings, scores each in the context of the sentence with a CTC acoustic model, and inserts the selected words at the original character offsets.
 
-On the 69 bundled English recordings, the num2words backend matched 29 reference transcripts using its first candidate and 56 using audio-guided selection. [Benchmark protocol and results](docs/BENCHMARK.md)
+On two public English audiobook datasets, audio-guided selection matched 53 of 76 LibriTTS references and 96 of 100 LJ Speech references. Text-only selection matched 53 and 91 respectively. Standalone deterministic NeMo led on LibriTTS (64 of 76) and the audio-guided project led on the LJ Speech sample. [Five-method comparison and per-recording results](docs/benchmarks/public-audio.md)
 
 ## Try it with text
 
@@ -20,9 +20,11 @@ The base install uses NumPy and num2words. Text-only mode picks the first candid
 
 ```sh
 python -m pip install '.[audio]'
-normalize-numbers --backend num2words --audio data/audios/sample_000.wav \
-  --text 'The stadium capacity is exactly 1200 people.' --lang en --verbose
+normalize-numbers --backend num2words --audio demo/audio/8463_294825_000042_000000.wav \
+  --text 'HECTARE Roughly 2.5 acres' --lang en --verbose
 ```
+
+This example is read by Michele Fry. The demo also includes a clock time and a three-digit number with two common readings. [Recording sources and terms](demo/audio/README.md)
 
 The default model is [facebook/mms-1b-all](https://huggingface.co/facebook/mms-1b-all). The first audio run needs the model weights and the language adapter, either downloaded or already cached. Inference runs on CPU or CUDA. Each ambiguous span is scored within the sentence while other spans use their default readings. All candidates for one recording share an encoder pass.
 
@@ -30,9 +32,9 @@ The default model is [facebook/mms-1b-all](https://huggingface.co/facebook/mms-1
 import soundfile as sf
 from normalizer import NumberNormalizer
 
-audio, sr = sf.read("data/audios/sample_000.wav", dtype="float32")
+audio, sr = sf.read("demo/audio/8463_294825_000042_000000.wav", dtype="float32")
 nn = NumberNormalizer(candidate_backend="num2words")
-result = nn.normalize(audio, "The stadium capacity is exactly 1200 people.", "en", sr)
+result = nn.normalize(audio, "HECTARE Roughly 2.5 acres", "en", sr)
 print(result.normalized_text)
 for decision in result.decisions:
     print(decision.span.span, decision.chosen, decision.status)

@@ -4,7 +4,7 @@ Detection uses shared patterns. Candidate generation and acoustic selection have
 
 | Language | Text coverage exercised by tests | Acoustic coverage |
 | --- | --- | --- |
-| English (`en`) | Multiple number classes, English post-processing and digit variants | `eng` adapter, measured on the bundled manifests |
+| English (`en`) | Multiple number classes, English post-processing and digit variants | `eng` adapter, measured on [LibriTTS and LJ Speech](benchmarks/public-audio.md) |
 | Spanish (`es`) | Cardinal and currency examples, Spanish digit words | `spa` mapped, accuracy unmeasured |
 | Russian (`ru`) | Cardinal examples, Russian digit words | `rus` mapped, accuracy unmeasured |
 | French, German | Cardinal examples in candidate and pipeline tests | Two-letter inputs have no MMS mapping |
