@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
@@ -8,11 +8,18 @@ version = "0.1.0"
 description = "Audio-guided multilingual speech number normalizer for TTS/ASR dataset preparation"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = [
     "numpy>=1.24",
     "num2words>=0.5.13",
 ]
+
+[project.urls]
+Repository = "https://github.com/araabovyan/multilingual-normalizer"
+Documentation = "https://github.com/araabovyan/multilingual-normalizer#readme"
+Issues = "https://github.com/araabovyan/multilingual-normalizer/issues"
+Releases = "https://github.com/araabovyan/multilingual-normalizer/releases"
 
 [project.optional-dependencies]
 audio = [
